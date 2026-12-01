@@ -17,10 +17,17 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from nonebot import get_driver, get_plugin_config, logger, on_message
 from nonebot.adapters import Bot, Event  # noqa: TC002
-from nonebot_plugin_alconna import Image, Target, UniMessage, get_target, image_fetch
+from nonebot_plugin_alconna import (
+    Image,
+    Target,
+    UniMessage,
+    get_target,
+    image_fetch,
+)
 from pydantic import BaseModel
 
 from plugin_chatbot.bridge import BridgeConfig, BridgeService
+from plugin_chatbot.bridge.command_interop import matches_alconna_command
 from plugin_chatbot.bridge.concurrency import (
     normalize_concurrency,
     normalize_queue_wait,
@@ -377,9 +384,11 @@ async def _resolve_bot_name(bot: Bot) -> str:
 
 
 @_message.handle()
-async def _handle_message(bot: Bot, event: Event) -> None:  # noqa: C901
+async def _handle_message(bot: Bot, event: Event) -> None:  # noqa: C901, PLR0912
     user_id = str(event.get_user_id())
     if user_id == str(getattr(bot, "self_id", "")):
+        return
+    if matches_alconna_command(event.get_message(), bot):
         return
     try:
         target: Target = get_target(event, bot)
