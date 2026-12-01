@@ -10,6 +10,13 @@ from plugin_chatbot.bridge.info import resolve_group_name, resolve_user_name
 
 
 class GroupNameTests(unittest.IsolatedAsyncioTestCase):
+    @patch("plugin_chatbot.bridge.info.get_interface", return_value=None)
+    async def test_unsupported_adapter_uses_user_id_without_private_api(self, _get_interface) -> None:
+        bot = SimpleNamespace(self_id="@bot:example.org")
+        self.assertEqual(
+            await resolve_user_name(bot, bot.self_id, bot.self_id), bot.self_id
+        )
+
     @patch("plugin_chatbot.bridge.info.get_interface")
     async def test_uses_unified_scene_name(self, get_interface) -> None:
         interface = SimpleNamespace(

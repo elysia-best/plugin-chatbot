@@ -1,0 +1,142 @@
+diff --git a/nonebot_plugin_uninfo/adapters/qq/main.py b/nonebot_plugin_uninfo/adapters/qq/main.py
+--- a/nonebot_plugin_uninfo/adapters/qq/main.py
++++ b/nonebot_plugin_uninfo/adapters/qq/main.py
+@@ -138,0 +139,8 @@ class InfoFetcher(BaseInfoFetcher):
+     async def query_scene(self, bot: Bot, scene_type: SceneType, scene_id: str, *, parent_scene_id: str | None = None):
++        if scene_type == SceneType.GROUP:
++            group = await bot.get_group_info(group_id=scene_id)
++            return Scene(
++                id=group.group_openid,
++                type=SceneType.GROUP,
++                name=group.group_name,
++            )
++
+         if scene_type == SceneType.GUILD:
+             guild = await bot.get_guild(guild_id=scene_id)
+             return Scene(id=guild.id, type=SceneType.GUILD, name=guild.name, avatar=guild.icon)
+@@ -154,0 +155,12 @@ class InfoFetcher(BaseInfoFetcher):
+     async def query_member(self, bot: Bot, scene_type: SceneType, parent_scene_id: str, user_id: str):
++        if scene_type == SceneType.GROUP:
++            member = await bot.get_group_member(
++                group_openid=parent_scene_id, member_openid=user_id
++            )
++            username = member.username or ""
++            role_id, level, role_name = GROUP_ROLES.get(
++                member.member_role or "member", GROUP_ROLES["member"]
++            )
++            return Member(
++                User(id=member.member_openid, name=username),
++                nick=username,
++                roles=[Role(role_id, level, role_name)],
++                joined_at=member.joined_at,
++            )
+         if scene_type >= SceneType.GUILD:
+@@ -204,1 +204,25 @@ class InfoFetcher(BaseInfoFetcher):
+     def query_members(self, bot: Bot, scene_type: SceneType, parent_scene_id: str):
++        if scene_type == SceneType.GROUP:
++            return self._query_group_members(bot, parent_scene_id)
+         raise NotImplementedError
++
++    async def _query_group_members(self, bot: Bot, group_openid: str):
++        cursor = None
++        while True:
++            page = await bot.get_group_members(
++                group_openid=group_openid, cursor=cursor
++            )
++            for member in page.members:
++                username = member.username or ""
++                role_id, level, role_name = GROUP_ROLES.get(
++                    member.member_role or "member", GROUP_ROLES["member"]
++                )
++                yield Member(
++                    User(id=member.member_openid, name=username),
++                    nick=username,
++                    roles=[Role(role_id, level, role_name)],
++                    joined_at=member.joined_at,
++                )
++            if not page.next_cursor:
++                break
++            cursor = page.next_cursor
+diff --git a/tests/test_qq_info.py b/tests/test_qq_info.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_qq_info.py
+@@ -0,0 +1,71 @@
++from datetime import datetime, timezone
++from types import SimpleNamespace
++from unittest.mock import AsyncMock
++
++import pytest
++
++from nonebot_plugin_uninfo.adapters.qq.main import InfoFetcher
++from nonebot_plugin_uninfo.model import SceneType
++
++
++@pytest.mark.asyncio
++async def test_query_group_scene_uses_group_info():
++    bot = SimpleNamespace(
++        get_group_info=AsyncMock(
++            return_value=SimpleNamespace(group_openid="g1", group_name="Group")
++        )
++    )
++
++    scene = await InfoFetcher.__new__(InfoFetcher).query_scene(
++        bot, SceneType.GROUP, "g1"
++    )
++
++    assert scene.id == "g1"
++    assert scene.type == SceneType.GROUP
++    assert scene.name == "Group"
++    bot.get_group_info.assert_awaited_once_with(group_id="g1")
++
++
++@pytest.mark.asyncio
++async def test_query_group_member_maps_profile_and_role():
++    joined_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
++    bot = SimpleNamespace(
++        get_group_member=AsyncMock(
++            return_value=SimpleNamespace(
++                member_openid="u1",
++                username="Alice",
++                member_role="admin",
++                joined_at=joined_at,
++            )
++        )
++    )
++
++    member = await InfoFetcher.__new__(InfoFetcher).query_member(
++        bot, SceneType.GROUP, "g1", "u1"
++    )
++
++    assert member.user.id == "u1"
++    assert member.user.name == "Alice"
++    assert member.nick == "Alice"
++    assert member.roles[0].id == "ADMINISTRATOR"
++    assert member.joined_at == joined_at
++    bot.get_group_member.assert_awaited_once_with(
++        group_openid="g1", member_openid="u1"
++    )
++
++
++@pytest.mark.asyncio
++async def test_query_group_members_follows_cursor():
++    bot = SimpleNamespace(
++        get_group_members=AsyncMock(
++            side_effect=[
++                SimpleNamespace(
++                    members=[SimpleNamespace(member_openid="u1", username="A", member_role="owner", joined_at=None)],
++                    next_cursor="next",
++                ),
++                SimpleNamespace(
++                    members=[SimpleNamespace(member_openid="u2", username=None, member_role=None, joined_at=None)],
++                    next_cursor=None,
++                ),
++            ]
++        )
++    )
++
++    members = [member async for member in InfoFetcher.__new__(InfoFetcher).query_members(bot, SceneType.GROUP, "g1")]
++
++    assert [member.user.id for member in members] == ["u1", "u2"]
++    assert [member.nick for member in members] == ["A", ""]
++    assert [call.kwargs["cursor"] for call in bot.get_group_members.await_args_list] == [None, "next"]
