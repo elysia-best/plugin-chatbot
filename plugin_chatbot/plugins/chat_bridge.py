@@ -32,6 +32,7 @@ from plugin_chatbot.bridge.custom_tools import (
     MIN_TIMEOUT,
     CustomToolError,
 )
+from plugin_chatbot.bridge.info import resolve_group_name, resolve_user_name
 from plugin_chatbot.bridge.memes import (
     MemeAnnotation,
     decode_image_data_url,
@@ -370,33 +371,9 @@ async def _resolve_bot_name(bot: Bot) -> str:
     name = _bot_name(bot)
     if name and name != str(getattr(bot, "self_id", "")):
         return name
-    getter = getattr(bot, "get_login_info", None)
-    if callable(getter):
-        try:
-            result = getter()
-            if hasattr(result, "__await__"):
-                result = await cast("Any", result)
-            name = _name_value(result)
-        except (AttributeError, NotImplementedError, TypeError, ValueError):
-            name = ""
-    return name or str(getattr(bot, "self_id", ""))
+    return await resolve_user_name(bot, str(getattr(bot, "self_id", "")), name)
 
 
-async def _resolve_group_name(bot: Bot, group_id: str, current: str) -> str:
-    if current:
-        return current
-    getter = getattr(bot, "get_group_info", None)
-    if callable(getter):
-        try:
-            result = getter(group_id=group_id)
-            if hasattr(result, "__await__"):
-                result = await cast("Any", result)
-            name = _name_value(result)
-            if name:
-                return name
-        except (AttributeError, NotImplementedError, TypeError, ValueError):
-            pass
-    return group_id
 
 
 @_message.handle()
@@ -498,7 +475,7 @@ async def _handle_message(bot: Bot, event: Event) -> None:  # noqa: C901
         )
         _service.state.save()
     if kind == "group" and not incoming.group_name:
-        incoming.group_name = await _resolve_group_name(bot, incoming.peer_id, "")
+        incoming.group_name = await resolve_group_name(bot, incoming.peer_id, "")
     if (
         kind == "group"
         and _service.group_config(incoming.platform, incoming.bot_id, incoming.peer_id)

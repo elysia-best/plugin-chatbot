@@ -1,6 +1,6 @@
 [project]
 name = "plugin-chatbot"
-version = "0.1.0"
+version = "0.2.0"
 description = "plugin-chatbot"
 readme = "README.md"
 requires-python = ">=3.10, <4.0"
@@ -9,6 +9,7 @@ dependencies = [
     "nonebot2[fastapi]>=2.5.0",
     "openai>=3.42.0",
     "mcp>=1.0,<2.0",
+    "nonebot-plugin-uninfo>=0.11.2",
 ]
 
 [project.optional-dependencies]
@@ -27,6 +28,7 @@ builtin_plugins = []
 [tool.nonebot.plugins]
 "@local" = []
 nonebot-plugin-alconna = ["nonebot_plugin_alconna"]
+nonebot-plugin-uninfo = ["nonebot_plugin_uninfo"]
 
 [tool.setuptools.package-data]
 plugin_chatbot = [

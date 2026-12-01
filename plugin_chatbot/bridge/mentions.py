@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
+
+from nonebot_plugin_uninfo import SceneType, get_interface
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -166,46 +168,31 @@ async def resolve_names(
 
 
 async def _lookup(bot: Any, kind: str, peer_id: str, user_id: str) -> str:
+    interface = get_interface(bot)
+    if interface is None:
+        return ""
+
     if kind == "group" and peer_id:
-        # OneBot v11 / v12 style group member API.
-        member = await _call(
-            bot,
-            "get_group_member_info",
-            group_id=peer_id,
-            user_id=user_id,
-            no_cache=False,
+        try:
+            member = await asyncio.wait_for(
+                interface.get_member(SceneType.GROUP, peer_id, user_id),
+                MENTION_LOOKUP_TIMEOUT_SECONDS,
+            )
+        except Exception:  # noqa: BLE001 - try the generic user lookup as fallback
+            member = None
+        name = _pick(member, ("nick",)) or _pick(
+            getattr(member, "user", None), ("nick", "name")
         )
-        name = _pick(member, ("card", "nickname", "name"))
         if name:
             return name
-        # QQ official adapter: openid based member API.
-        member = await _call(
-            bot,
-            "get_group_member",
-            group_openid=peer_id,
-            member_openid=user_id,
-        )
-        name = _pick(member, ("username", "nickname", "card", "name"))
-        if name:
-            return name
-    stranger = await _call(bot, "get_stranger_info", user_id=user_id, no_cache=False)
-    return _pick(stranger, ("nickname", "username", "name", "card"))
 
-
-async def _call(bot: Any, method: str, **kwargs: Any) -> Any:
-    getter = getattr(bot, method, None)
-    if not callable(getter):
-        return None
     try:
-        result = getter(**kwargs)
-        if not hasattr(result, "__await__"):
-            return result
-        return await asyncio.wait_for(
-            cast("Any", result), MENTION_LOOKUP_TIMEOUT_SECONDS
+        user = await asyncio.wait_for(
+            interface.get_user(user_id), MENTION_LOOKUP_TIMEOUT_SECONDS
         )
-    except Exception:  # noqa: BLE001 - 名称只是装饰，查询失败不应影响消息处理
-        return None
-
+    except Exception:  # noqa: BLE001 - query failures must not affect messages
+        return ""
+    return _pick(user, ("nick", "name"))
 
 def _pick(value: Any, keys: tuple[str, ...]) -> str:
     if isinstance(value, dict):

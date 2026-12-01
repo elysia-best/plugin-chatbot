@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from nonebot_plugin_alconna.uniseg.segment import At
+from nonebot_plugin_uninfo import Member, SceneType, User
 
 from plugin_chatbot.bridge import mentions
 
@@ -34,32 +36,25 @@ class FakeEvent:
         return self._message
 
 
-class FakeOneBot:
-    def __init__(
-        self, self_id: str = "10000", member=None, error: Exception | None = None
-    ):
-        self.self_id = self_id
+class FakeInterface:
+    def __init__(self, member=None, user=None, error: Exception | None = None):
         self.member = member
+        self.user = user
         self.error = error
-        self.calls: list[dict] = []
+        self.member_calls: list[tuple] = []
+        self.user_calls: list[str] = []
 
-    async def get_group_member_info(self, **kwargs):
-        self.calls.append(kwargs)
+    async def get_member(self, scene_type, scene_id, user_id):
+        self.member_calls.append((scene_type, scene_id, user_id))
         if self.error is not None:
             raise self.error
         return self.member
 
-
-class FakeQQBot:
-    def __init__(self, self_id: str = "bot-openid", member=None):
-        self.self_id = self_id
-        self.member = member
-        self.calls: list[dict] = []
-
-    async def get_group_member(self, **kwargs):
-        self.calls.append(kwargs)
-        return self.member
-
+    async def get_user(self, user_id):
+        self.user_calls.append(user_id)
+        if self.error is not None:
+            raise self.error
+        return self.user
 
 class MentionTargetTests(unittest.TestCase):
     def test_onebot_at_reads_qq(self) -> None:
@@ -181,41 +176,44 @@ class ResolveNamesTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         mentions.clear_cache()
 
-    async def test_group_card_preferred_over_nickname(self) -> None:
-        bot = FakeOneBot(member={"card": "群名片", "nickname": "昵称"})
-        names = await mentions.resolve_names(bot, "group", "-100", {"42"})
-        self.assertEqual(names, {"42": "群名片"})
-        self.assertEqual(
-            bot.calls, [{"group_id": "-100", "user_id": "42", "no_cache": False}]
+    @patch("plugin_chatbot.bridge.mentions.get_interface")
+    async def test_group_member_name_uses_unified_interface(self, get_interface) -> None:
+        interface = FakeInterface(
+            member=Member(User(id="42", name="Name"), nick="Card")
         )
-
-    async def test_second_lookup_hits_cache(self) -> None:
-        bot = FakeOneBot(member={"nickname": "昵称"})
-        await mentions.resolve_names(bot, "group", "-100", {"42"})
-        await mentions.resolve_names(bot, "group", "-100", {"42"})
-        self.assertEqual(len(bot.calls), 1)
-
-    async def test_qq_adapter_member_api(self) -> None:
-        bot = FakeQQBot(member={"username": "QQ昵称"})
+        get_interface.return_value = interface
         names = await mentions.resolve_names(
-            bot, "group", "group-openid", {"member-openid"}
+            SimpleNamespace(self_id="bot"), "group", "-100", {"42"}
         )
-        self.assertEqual(names, {"member-openid": "QQ昵称"})
+        self.assertEqual(names, {"42": "Card"})
         self.assertEqual(
-            bot.calls,
-            [{"group_openid": "group-openid", "member_openid": "member-openid"}],
+            interface.member_calls, [(SceneType.GROUP, "-100", "42")]
         )
+        self.assertEqual(interface.user_calls, [])
 
-    async def test_failed_lookup_is_silent(self) -> None:
-        bot = FakeOneBot(error=RuntimeError("api down"))
-        names = await mentions.resolve_names(bot, "group", "-100", {"42"})
+    @patch("plugin_chatbot.bridge.mentions.get_interface")
+    async def test_missing_member_falls_back_to_unified_user(self, get_interface) -> None:
+        interface = FakeInterface(user=User(id="42", name="Name", nick="Remark"))
+        get_interface.return_value = interface
+        names = await mentions.resolve_names(
+            SimpleNamespace(self_id="bot"), "group", "-100", {"42"}
+        )
+        self.assertEqual(names, {"42": "Remark"})
+        self.assertEqual(interface.user_calls, ["42"])
+
+    @patch("plugin_chatbot.bridge.mentions.get_interface")
+    async def test_failed_lookup_is_silent(self, get_interface) -> None:
+        get_interface.return_value = FakeInterface(error=RuntimeError("api down"))
+        names = await mentions.resolve_names(
+            SimpleNamespace(self_id="bot"), "group", "-100", {"42"}
+        )
         self.assertEqual(names, {})
 
-    async def test_empty_targets_skip_api(self) -> None:
-        bot = FakeOneBot(member={"nickname": "昵称"})
+    @patch("plugin_chatbot.bridge.mentions.get_interface")
+    async def test_empty_targets_skip_api(self, get_interface) -> None:
+        bot = SimpleNamespace(self_id="bot")
         self.assertEqual(await mentions.resolve_names(bot, "group", "-100", set()), {})
-        self.assertEqual(bot.calls, [])
-
+        get_interface.assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()
