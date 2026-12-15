@@ -37,7 +37,7 @@ export default function InterfacesPage({ token, snapshot, tools, onRefresh }) {
   const [tab, setTab] = useState('providers');
   const [editor, setEditor] = useState(null);
   const [busyId, setBusyId] = useState('');
-  const confirm = useConfirm();
+  const { confirm } = useConfirm();
   const toast = useToast();
 
   const rows = tab === 'tools' ? tools : tab === 'custom_tools' ? [] : snapshot.interfaces?.[tab] || [];

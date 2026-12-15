@@ -18,7 +18,7 @@ export default function AccountsPage({ token, snapshot, roles, tools, onRefresh 
   const [busyId, setBusyId] = useState('');
   const accounts = snapshot.accounts || [];
   const providers = snapshot.interfaces?.providers || [];
-  const confirm = useConfirm();
+  const { confirm } = useConfirm();
   const toast = useToast();
 
   async function save(body) {

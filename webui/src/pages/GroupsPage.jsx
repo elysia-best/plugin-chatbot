@@ -18,7 +18,7 @@ export default function GroupsPage({ token, snapshot, tools, onRefresh }) {
   const groups = snapshot.groups || [];
   const accounts = snapshot.accounts || [];
   const providers = snapshot.interfaces?.providers || [];
-  const confirm = useConfirm();
+  const { confirm } = useConfirm();
   const toast = useToast();
 
   async function save(body) {
