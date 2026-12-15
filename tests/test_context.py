@@ -248,6 +248,42 @@ class ContextCompactionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual("error", result.status)
             self.assertEqual(1, llm.calls)
 
+    async def test_wrapped_connection_error_preserves_cause_and_retries(self) -> None:
+        class WrappedConnectionErrorLLM:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            async def complete(self, messages, tools=None, system_prompt=None):
+                self.calls += 1
+                try:
+                    raise OSError("network unreachable")
+                except OSError as cause:
+                    raise RuntimeError("opaque wrapper") from cause
+
+        with tempfile.TemporaryDirectory() as temp:
+            agent = Agent(model="test", workspace=temp)
+            llm = WrappedConnectionErrorLLM()
+            agent._llm = llm
+            now = 100.0
+
+            def monotonic() -> float:
+                return now
+
+            async def advance(seconds: float) -> None:
+                nonlocal now
+                now += seconds
+
+            with (
+                patch("agent.core.time.monotonic", side_effect=monotonic),
+                patch("agent.core.asyncio.sleep", side_effect=advance),
+            ):
+                result = await agent.run("hello")
+
+            self.assertEqual("error", result.status)
+            self.assertGreater(llm.calls, 1)
+            self.assertIn("opaque wrapper", result.error or "")
+            self.assertIn("OSError: network unreachable", result.error or "")
+
     async def test_tpm_rpm_rate_limit_retries_with_backoff(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             agent = Agent(model="test", workspace=temp)

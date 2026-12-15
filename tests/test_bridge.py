@@ -574,6 +574,30 @@ class BridgeServiceTests(unittest.TestCase):
         self.assertEqual("provider-key", config["api_key"])
         self.assertEqual(64_000, config["max_context"])
 
+    def test_provider_base_url_is_trimmed_in_effective_config(self) -> None:
+        self.service.state.data["accounts"] = [
+            {
+                "id": "a1",
+                "platform": "onebot",
+                "bot_id": "100",
+                "provider_id": "p1",
+                "model": "",
+            }
+        ]
+        self.service.state.data["interfaces"]["providers"] = [
+            {
+                "id": "p1",
+                "model": "provider-default",
+                "base_url": "  https://provider.example/v1  ",
+                "api_key": "  provider-key  ",
+            }
+        ]
+        config = self.service.effective_chat_config(
+            "onebot", "100", "private", "user"
+        )
+        self.assertEqual("https://provider.example/v1", config["base_url"])
+        self.assertEqual("provider-key", config["api_key"])
+
     def test_account_model_overrides_provider_default(self) -> None:
         self.service.state.data["accounts"] = [
             {

@@ -446,6 +446,8 @@ class BridgeState:
         for provider in interfaces["providers"]:
             if not isinstance(provider, dict):
                 continue
+            if "base_url" in provider:
+                provider["base_url"] = str(provider.get("base_url") or "").strip()
             provider["models"] = normalize_model_records(provider.get("models", []))
             provider.setdefault("context_length", None)
         saved_mode = self.data.get("mode")
@@ -644,9 +646,9 @@ def audit_reply(text: str) -> str | None:
 
 def _error_detail(exc: Exception | str) -> str:
     """Redact secrets and local paths before writing an error to the activity log."""
-    text = " ".join(str(exc).split())[:200]
+    text = " ".join(str(exc).split())
     text = _SECRET_RE.sub("[redacted]", text)
-    return _LOCAL_PATH_RE.sub("[path]", text)
+    return _LOCAL_PATH_RE.sub("[path]", text)[:300]
 
 
 def _scalar_text(value: Any) -> str:
@@ -1191,8 +1193,8 @@ class BridgeService:
         provider_model = model_id(provider.get("model")) if provider else ""
         merged: dict[str, Any] = {
             "model": account_model or provider_model,
-            "base_url": (provider or {}).get("base_url") or "",
-            "api_key": (provider or {}).get("api_key") or "",
+            "base_url": str((provider or {}).get("base_url") or "").strip(),
+            "api_key": str((provider or {}).get("api_key") or "").strip(),
             "reasoning_effort": account.get("reasoning_effort") or "",
             "temperature_enabled": bool(account.get("temperature_enabled", True)),
             "temperature": account.get("temperature", 0.7),
@@ -1221,8 +1223,10 @@ class BridgeService:
                 merged.update(
                     {
                         "model": model_id(override.get("model")) or merged["model"],
-                        "base_url": override.get("base_url") or merged["base_url"],
-                        "api_key": override.get("api_key") or merged["api_key"],
+                        "base_url": str(override.get("base_url") or "").strip()
+                        or merged["base_url"],
+                        "api_key": str(override.get("api_key") or "").strip()
+                        or merged["api_key"],
                         "max_context": positive_context_length(
                             override.get("context_length")
                         )

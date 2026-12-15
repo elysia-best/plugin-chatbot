@@ -288,6 +288,24 @@ class ProjectMemoryTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(2, api.calls)
 
+    async def test_llm_client_strips_connection_fields(self) -> None:
+        sdk_client = SimpleNamespace(close=AsyncMock())
+        with patch("agent.llm.AsyncOpenAI", return_value=sdk_client) as create_client:
+            client = LLMClient(
+                model=" test-model ",
+                base_url=" https://provider.example/v1 ",
+                api_key=" sk-secret ",
+                allow_environment_fallback=False,
+            )
+        self.assertEqual("test-model", client.model)
+        create_client.assert_called_once_with(
+            base_url="https://provider.example/v1",
+            api_key="sk-secret",
+            timeout=120.0,
+            max_retries=0,
+        )
+        await client._client.close()
+
 
 if __name__ == "__main__":
     unittest.main()

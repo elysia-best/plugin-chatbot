@@ -98,13 +98,41 @@ _SUMMARY_SYSTEM_PROMPT = (
 )
 
 
+def _exception_chain(exc: BaseException) -> list[BaseException]:
+    """Return ``exc`` followed by its causal/context chain without cycles."""
+    chain: list[BaseException] = []
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        chain.append(current)
+        current = current.__cause__ or (
+            None if current.__suppress_context__ else current.__context__
+        )
+    return chain
+
+
+def _format_exception_chain(exc: BaseException) -> str:
+    """Format an exception with its cause chain so opaque errors keep context."""
+    chain = _exception_chain(exc)
+    message = str(exc).strip() or type(exc).__name__
+    if len(chain) <= 1:
+        return message
+    causes = []
+    for item in chain[1:]:
+        detail = str(item).strip()
+        label = type(item).__name__
+        causes.append(f"{label}: {detail}" if detail else label)
+    return f"{message} ({' <- '.join(causes)})"
+
+
 def _provider_error_details(exc: Exception) -> tuple[int | None, str, Any]:
     raw_status: Any = getattr(exc, "status_code", None)
     try:
         normalized_status: int | None = int(raw_status)
     except (TypeError, ValueError, OverflowError):
         normalized_status = None
-    parts = [str(exc)]
+    parts = [str(item) for item in _exception_chain(exc)]
     for attr in ("message", "body", "code", "param"):
         value = getattr(exc, attr, None)
         if value not in (None, ""):
@@ -155,7 +183,10 @@ def _is_transient_provider_error(exc: Exception) -> bool:
         < _HTTP_SERVER_ERROR_MAX
     ):
         return True
-    if isinstance(exc, (TimeoutError, ConnectionError, OSError)):
+    if any(
+        isinstance(item, (TimeoutError, ConnectionError, OSError))
+        for item in _exception_chain(exc)
+    ):
         return True
     return any(marker in text for marker in _TRANSIENT_ERROR_MARKERS)
 
@@ -596,7 +627,10 @@ class Agent:
                 system_prompt=self._summary_system_prompt(),
             )
         except Exception as exc:  # noqa: BLE001
-            await self._emit("context_summary_failed", {"error": str(exc)[:500]})
+            await self._emit(
+                "context_summary_failed",
+                {"error": _format_exception_chain(exc)[:500]},
+            )
             return "", Usage()
         summary = (response.content or "").strip()
         if not summary:
@@ -1175,7 +1209,7 @@ class Agent:
                 tool_calls=executions,
                 usage=total_usage,
                 status="error",
-                error=str(e),
+                error=_format_exception_chain(e),
             )
         finally:
             self._running = False

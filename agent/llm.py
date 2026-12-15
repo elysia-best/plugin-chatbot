@@ -75,19 +75,18 @@ class LLMClient:
         *,
         allow_environment_fallback: bool = True,
     ) -> None:
-        self.model = model or (
+        env_model = (
             os.getenv("OPENAI_MODEL", "") if allow_environment_fallback else ""
         )
-        base = (
-            base_url
-            or (os.getenv("OPENAI_BASE_URL") if allow_environment_fallback else None)
-            or None
+        self.model = (model or "").strip() or env_model.strip()
+        env_base = (
+            os.getenv("OPENAI_BASE_URL", "") if allow_environment_fallback else ""
         )
-        key = (
-            api_key
-            or (os.getenv("OPENAI_API_KEY") if allow_environment_fallback else None)
-            or "EMPTY"
+        base = (base_url or "").strip() or env_base.strip() or None
+        env_key = (
+            os.getenv("OPENAI_API_KEY", "") if allow_environment_fallback else ""
         )
+        key = (api_key or "").strip() or env_key.strip() or "EMPTY"
         self.temperature = temperature
         self.max_tokens = max_tokens
         effort = (

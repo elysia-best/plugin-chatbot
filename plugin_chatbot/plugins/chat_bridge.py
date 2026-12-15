@@ -836,6 +836,7 @@ async def _create_interface(kind: str, body: dict[str, Any]) -> dict[str, Any]:
     payload = dict(body)
     if kind == "providers":
         payload["api_key"] = _stored_api_key(payload, "")
+        payload["base_url"] = str(payload.get("base_url") or "").strip()
         _normalize_provider_concurrency(payload)
     row = {"id": _new_id(), **payload}
     if kind == "providers":
@@ -861,6 +862,8 @@ async def _update_interface(
         payload["api_key"] = _stored_api_key(
             payload, str(row.get("api_key") or "")
         )
+        if "base_url" in payload:
+            payload["base_url"] = str(payload.get("base_url") or "").strip()
         _normalize_provider_concurrency(payload)
     row.update(payload)
     if kind == "providers":
@@ -881,7 +884,10 @@ async def _delete_interface(kind: str, row_id: str) -> dict[str, bool]:
         row for row in rows if str(row.get("id")) != row_id
     ]
     _service.state.save()
-    return {"deleted": len(_service.state.data["interfaces"][kind]) < before}
+    deleted = len(_service.state.data["interfaces"][kind]) < before
+    if deleted:
+        _service.agents.clear()
+    return {"deleted": deleted}
 
 
 def _public_interface_row(kind: str, row: dict[str, Any]) -> dict[str, Any]:
